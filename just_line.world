@@ -1,0 +1,64 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="corridor_line">
+    <plugin name="gazebo_ros_state" filename="libgazebo_ros_state.so">
+      <ros><namespace>/</namespace></ros>
+    </plugin>
+    <include><uri>model://sun</uri></include>
+
+    <!-- 연한 갈색 바닥 -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="col">
+          <geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry>
+          <material>
+            <ambient>0.76 0.60 0.42 1</ambient>
+            <diffuse>0.76 0.60 0.42 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <model name="wall_left">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis"><geometry><box><size>20 0.2 3</size></box></geometry></visual>
+        <pose>0 2 1.5 0 0 0</pose>
+      </link>
+    </model>
+    <model name="wall_right">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis"><geometry><box><size>20 0.2 3</size></box></geometry></visual>
+        <pose>0 -2 1.5 0 0 0</pose>
+      </link>
+    </model>
+    <model name="line_left">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis"><geometry><box><size>20 0.05 0.01</size></box></geometry><material><ambient>1 1 1 1</ambient></material></visual>
+        <pose>0 0.3 0.005 0 0 0</pose>
+      </link>
+    </model>
+    <model name="line_right">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis"><geometry><box><size>20 0.05 0.01</size></box></geometry><material><ambient>1 1 1 1</ambient></material></visual>
+        <pose>0 -0.3 0.005 0 0 0</pose>
+      </link>
+    </model>
+    <model name="basket">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis"><geometry><box><size>0.5 0.5 0.3</size></box></geometry><material><ambient>0 0 1 1</ambient></material></visual>
+        <pose>14 0 0.15 0 0 0</pose>
+      </link>
+    </model>
+  </world>
+</sdf>
+

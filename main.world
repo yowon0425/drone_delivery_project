@@ -1,0 +1,143 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="corridor_line">
+    <plugin name="gazebo_ros_state" filename="libgazebo_ros_state.so">
+      <ros><namespace>/</namespace></ros>
+    </plugin>
+
+    <include><uri>model://sun</uri></include>
+
+    <!-- 연한 갈색 바닥 (ground_plane 대체) -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="col">
+          <geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry>
+          <material>
+            <ambient>0.76 0.60 0.42 1</ambient>
+            <diffuse>0.76 0.60 0.42 1</diffuse>
+            <specular>0.1 0.1 0.1 1</specular>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- 투명 천장 (Z=5, 복도 너비 4m, 길이 45m) -->
+    <model name="ceiling">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis">
+          <geometry><box><size>45 4 0.05</size></box></geometry>
+          <material>
+            <ambient>0.6 0.75 1.0 0.5</ambient>
+            <diffuse>0.6 0.75 1.0 0.5</diffuse>
+            <specular>1.0 1.0 1.0 0.6</specular>
+            <emissive>0 0 0 0</emissive>
+          </material>
+          <transparency>0.5</transparency>
+        </visual>
+        <pose>0 0 5 0 0 0</pose>
+      </link>
+    </model>
+
+    <model name="wall_left">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis"><geometry><box><size>45 0.2 5</size></box></geometry></visual>
+        <pose>0 2 2.5 0 0 0</pose>
+      </link>
+    </model>
+    <model name="wall_right">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis"><geometry><box><size>45 0.2 5</size></box></geometry></visual>
+        <pose>0 -2 2.5 0 0 0</pose>
+      </link>
+    </model>
+
+    <model name="line_left">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis"><geometry><box><size>25 0.05 0.01</size></box></geometry><material><ambient>1 1 1 1</ambient></material></visual>
+        <pose>0 0.3 0.005 0 0 0</pose>
+      </link>
+    </model>
+    <model name="line_right">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis"><geometry><box><size>25 0.05 0.01</size></box></geometry><material><ambient>1 1 1 1</ambient></material></visual>
+        <pose>0 -0.3 0.005 0 0 0</pose>
+      </link>
+    </model>
+
+    <model name="basket">
+      <static>true</static>
+      <link name="link">
+        <visual name="vis"><geometry><box><size>0.5 0.5 0.3</size></box></geometry><material><ambient>0 0 1 1</ambient></material></visual>
+        <pose>18 0 0.15 0 0 0</pose>
+      </link>
+    </model>
+
+    <!-- 장애물 1: X=2, Y=0, 높이 3m -->
+    <model name="pedestrian">
+      <static>false</static>
+      <pose>2 0 0 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><cylinder><radius>0.3</radius><length>3.0</length></cylinder></geometry></collision>
+        <visual name="vis"><geometry><cylinder><radius>0.3</radius><length>3.0</length></cylinder></geometry><material><ambient>1 0 0 1</ambient></material></visual>
+        <pose>0 0 1.5 0 0 0</pose>
+      </link>
+      <plugin name="pedestrian_move" filename="libgazebo_ros_planar_move.so">
+        <ros><namespace>/pedestrian</namespace></ros>
+        <update_rate>30</update_rate>
+        <publish_odom>true</publish_odom>
+        <publish_odom_tf>true</publish_odom_tf>
+        <odometry_frame>odom</odometry_frame>
+        <robot_base_frame>link</robot_base_frame>
+      </plugin>
+    </model>
+
+    <!-- 장애물 2: X=7, Y=0, 높이 3m -->
+    <model name="pedestrian2">
+      <static>false</static>
+      <pose>7 0 0 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><cylinder><radius>0.3</radius><length>3.0</length></cylinder></geometry></collision>
+        <visual name="vis"><geometry><cylinder><radius>0.3</radius><length>3.0</length></cylinder></geometry><material><ambient>1 0.5 0 1</ambient></material></visual>
+        <pose>0 0 1.5 0 0 0</pose>
+      </link>
+      <plugin name="pedestrian3_move" filename="libgazebo_ros_planar_move.so">
+        <ros><namespace>/pedestrian3</namespace></ros>
+        <update_rate>30</update_rate>
+        <publish_odom>true</publish_odom>
+        <publish_odom_tf>true</publish_odom_tf>
+        <odometry_frame>odom</odometry_frame>
+        <robot_base_frame>link</robot_base_frame>
+      </plugin>
+    </model>
+
+    <!-- 장애물 3: X=12, Y=0, 높이 3m -->
+    <model name="pedestrian3">
+      <static>false</static>
+      <pose>12 0 0 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><cylinder><radius>0.3</radius><length>3.0</length></cylinder></geometry></collision>
+        <visual name="vis"><geometry><cylinder><radius>0.3</radius><length>3.0</length></cylinder></geometry><material><ambient>1 0.5 0 1</ambient></material></visual>
+        <pose>0 0 1.5 0 0 0</pose>
+      </link>
+      <plugin name="pedestrian3_move" filename="libgazebo_ros_planar_move.so">
+        <ros><namespace>/pedestrian3</namespace></ros>
+        <update_rate>30</update_rate>
+        <publish_odom>true</publish_odom>
+        <publish_odom_tf>true</publish_odom_tf>
+        <odometry_frame>odom</odometry_frame>
+        <robot_base_frame>link</robot_base_frame>
+      </plugin>
+    </model>
+
+  </world>
+</sdf>
+
