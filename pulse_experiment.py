@@ -50,6 +50,9 @@ class AggressiveAnalyzedAvoidance(Node):
    def __init__(self, args):
        super().__init__('aggressive_analyzed_avoidance')
        self.method = args.method  # "vertical"(원본 그대로) or "apf"(baseline)
+       self.log_mavros = args.log_mavros
+       self.log_raw_lidar = args.log_raw_lidar
+       self.quiet = args.quiet
 
 
        self.pub = self.create_publisher(PoseStamped, '/mavros/setpoint_position/local', 10)
@@ -60,6 +63,18 @@ class AggressiveAnalyzedAvoidance(Node):
            LaserScan, '/drone/lidar/scan', self.lidar_callback, 10)
        self.camera_sub = self.create_subscription(
            Image, '/drone/bottom_camera/image_raw', self.camera_callback, 10)
+
+
+       # 진단용 - open-loop 좌표(self.x/y/z)가 실제 물리 위치와 얼마나 어긋나는지 확인용.
+       # 제어에는 안 쓰고 로그에만 찍는다 (--log-mavros로 켬).
+       self.real_pose = None
+       if self.log_mavros:
+           self.mavros_pose_sub = self.create_subscription(
+               PoseStamped, '/mavros/local_position/pose', self._mavros_pose_callback, 10)
+
+
+       # 진단용 - lidar_callback()의 1.5m 필터로 버려지는 근접 실측값을 따로 보존.
+       self.raw_front_dist = float('inf')
 
 
        if CV_AVAILABLE:
@@ -75,6 +90,13 @@ class AggressiveAnalyzedAvoidance(Node):
        # LiDAR
        self.front_dist = float('inf')
        self.LIDAR_AVOID_DIST = 2.0
+       # 스폰 직후 몇 스캔 동안 Gazebo ray 센서가 자기 하드웨어 최저거리(iris.sdf
+       # lidar_sensor의 <range><min>1.5</min>)에 붙은 값을 뱉는 워밍업 아티팩트가 있음
+       # (드론이 실제로 움직이기 시작하면 사라짐 - 실측으로 확인됨). 그 패턴(값이
+       # 센서 최저거리 바로 위에 붙어있음)에 해당할 때만 무시하고, 그 외에는 그대로 신뢰.
+       self.lidar_scan_count = 0
+       self.LIDAR_WARMUP_SCANS = 20  # ~2s @ 10Hz, 안전 상한
+       self.LIDAR_SENSOR_MIN_RANGE = 1.5  # iris.sdf lidar_sensor의 range.min과 동일
 
 
        # 라인트레이싱
@@ -127,7 +149,12 @@ class AggressiveAnalyzedAvoidance(Node):
        self.get_logger().info("=" * 70)
 
 
+   def _mavros_pose_callback(self, msg):
+       self.real_pose = (msg.pose.position.x, msg.pose.position.y, msg.pose.position.z)
+
+
    def lidar_callback(self, msg):
+       self.lidar_scan_count += 1
        ranges = msg.ranges
        total = len(ranges)
        if total == 0:
@@ -136,7 +163,18 @@ class AggressiveAnalyzedAvoidance(Node):
        window = total // 3
        front_ranges = ranges[center - window: center + window]
        valid = [r for r in front_ranges if math.isfinite(r) and r > 1.5]
-       self.front_dist = min(valid) if valid else float('inf')
+       dist = min(valid) if valid else float('inf')
+
+       # 워밍업 아티팩트 필터: 초반 스캔 구간에서 값이 센서 최저거리에 붙어있을 때만 무시
+       if (self.lidar_scan_count <= self.LIDAR_WARMUP_SCANS
+               and dist < self.LIDAR_SENSOR_MIN_RANGE + 0.2):
+           dist = float('inf')
+
+       self.front_dist = dist
+
+       if self.log_raw_lidar:
+           raw_valid = [r for r in front_ranges if math.isfinite(r)]
+           self.raw_front_dist = min(raw_valid) if raw_valid else float('inf')
 
 
    def camera_callback(self, msg):
@@ -184,7 +222,7 @@ class AggressiveAnalyzedAvoidance(Node):
 
 
            self.debug_counter += 1
-           if self.debug_counter % 50 == 0:
+           if not self.quiet and self.debug_counter % 50 == 0:
                self.get_logger().info(
                    f"CAMERA: white={white_pixels}px | "
                    f"basket={'YES area=' + str(int(self.basket_area)) if self.basket_detected else 'NO'}")
@@ -234,8 +272,18 @@ class AggressiveAnalyzedAvoidance(Node):
 
        if int(self.x * 10) % 5 == 0:
            status = "CLOSE" if self.front_dist < self.LIDAR_AVOID_DIST else "SAFE"
-           print(f"[{status}] Drone: ({self.x:6.2f}, {self.y:6.2f}, {self.z:5.2f}) | "
-                 f"LiDAR: {self.front_dist:.2f}m | {self.state}")
+           line = (f"[{status}] Drone: ({self.x:6.2f}, {self.y:6.2f}, {self.z:5.2f}) | "
+                   f"LiDAR: {self.front_dist:.2f}m | {self.state}")
+           if self.log_raw_lidar:
+               line += f" | RAW_LIDAR: {self.raw_front_dist:.2f}m"
+           if self.log_mavros:
+               if self.real_pose is not None:
+                   rx, ry, rz = self.real_pose
+                   err = math.hypot(self.x - rx, self.y - ry, self.z - rz)
+                   line += f" | REAL: ({rx:6.2f}, {ry:6.2f}, {rz:5.2f}) | ERR: {err:.2f}m"
+               else:
+                   line += " | REAL: N/A"
+           print(line)
 
 
        # 신규: 충돌 체크 (자동화용 마커, run_batch.py가 이 문자열을 파싱함)
@@ -387,6 +435,12 @@ class AggressiveAnalyzedAvoidance(Node):
 def parse_args():
    p = argparse.ArgumentParser()
    p.add_argument("--method", choices=["vertical", "apf"], default="vertical")
+   p.add_argument("--log-mavros", action="store_true",
+                   help="/mavros/local_position/pose를 구독해서 open-loop 좌표와의 실제 오차(ERR)를 같이 로그")
+   p.add_argument("--log-raw-lidar", action="store_true",
+                   help="1.5m 필터링 전 raw LiDAR 최소거리(RAW_LIDAR)도 같이 로그 (블라인드스팟 확인용)")
+   p.add_argument("--quiet", action="store_true",
+                   help="주기적 CAMERA 디버그 로그를 꺼서 로그 파일 용량을 줄임")
    args, _ = p.parse_known_args()
    return args
 

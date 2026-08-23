@@ -156,11 +156,12 @@ def start_mavros(log_path: Path):
     return proc, log_f
 
 
-def run_pulse_experiment(method: str, log_path: Path):
+def run_pulse_experiment(method: str, log_path: Path, pulse_extra_args: list[str]):
     log_f = open(log_path, "w")
     proc = subprocess.Popen(
         # -u: 자식 프로세스 stdout을 unbuffered로 -> 파이프로 읽을 때 라인이 즉시 도착
-        [sys.executable, "-u", str(PROJECT_DIR / "pulse_experiment.py"), "--method", method],
+        [sys.executable, "-u", str(PROJECT_DIR / "pulse_experiment.py"), "--method", method]
+        + pulse_extra_args,
         cwd=PROJECT_DIR, stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, bufsize=1, preexec_fn=os.setsid,
@@ -298,7 +299,7 @@ def nearest_obstacle_note(result: str, last_pos) -> str:
 # 5. 단일 trial 실행
 # ─────────────────────────────────────────────
 
-def run_single_trial(cfg: TrialConfig, log_dir: Path) -> dict:
+def run_single_trial(cfg: TrialConfig, log_dir: Path, pulse_extra_args: list[str]) -> dict:
     kill_sim_processes()
 
     tag = f"trial{cfg.trial_id:03d}_{cfg.method}"
@@ -333,7 +334,7 @@ def run_single_trial(cfg: TrialConfig, log_dir: Path) -> dict:
         # 실제로 발행하기 시작할 때까지 스트림 공백이 생기면 PX4가 OFFBOARD를
         # 이탈할 수 있음 (COM_OF_LOSS_T 기본 0.5s) -> 겹치는 구간을 둔다.
         ctrl.start_setpoint_stream_thread()
-        pulse_proc, pulse_log_f = run_pulse_experiment(cfg.method, pulse_log_path)
+        pulse_proc, pulse_log_f = run_pulse_experiment(cfg.method, pulse_log_path, pulse_extra_args)
         time.sleep(HANDOFF_OVERLAP_SEC)
         ctrl.stop_setpoint_stream_thread()
 
@@ -361,7 +362,7 @@ def run_single_trial(cfg: TrialConfig, log_dir: Path) -> dict:
 # 6. 배치 실행 + CSV 로깅
 # ─────────────────────────────────────────────
 
-def run_batch(configs: list[TrialConfig], out_csv: Path, log_dir: Path):
+def run_batch(configs: list[TrialConfig], out_csv: Path, log_dir: Path, pulse_extra_args: list[str]):
     fieldnames = ["trial_id", "method", "result", "elapsed_sec", "note"]
     write_header = not out_csv.exists()
 
@@ -372,7 +373,7 @@ def run_batch(configs: list[TrialConfig], out_csv: Path, log_dir: Path):
 
         for cfg in configs:
             print(f"[trial {cfg.trial_id}] method={cfg.method} 시작...")
-            row = run_single_trial(cfg, log_dir)
+            row = run_single_trial(cfg, log_dir, pulse_extra_args)
             writer.writerow(row)
             f.flush()
             elapsed_str = f"{row['elapsed_sec']:.1f}s" if row["elapsed_sec"] is not None else "N/A"
@@ -385,7 +386,21 @@ def main():
     parser.add_argument("--methods", nargs="+", default=["vertical", "apf"])
     parser.add_argument("--order", choices=["blocked", "interleaved"], default="blocked")
     parser.add_argument("--out", type=str, default="results/method_comparison.csv")
+    parser.add_argument("--log-mavros", action="store_true",
+                         help="pulse_experiment.py에 --log-mavros 전달 (open-loop vs 실제 mavros 위치 오차 로그)")
+    parser.add_argument("--log-raw-lidar", action="store_true",
+                         help="pulse_experiment.py에 --log-raw-lidar 전달 (1.5m 필터 이전 raw LiDAR 값도 로그)")
+    parser.add_argument("--quiet-pulse", action="store_true",
+                         help="pulse_experiment.py에 --quiet 전달 (CAMERA 디버그 로그 끔, 로그 용량 절감)")
     args = parser.parse_args()
+
+    pulse_extra_args = []
+    if args.log_mavros:
+        pulse_extra_args.append("--log-mavros")
+    if args.log_raw_lidar:
+        pulse_extra_args.append("--log-raw-lidar")
+    if args.quiet_pulse:
+        pulse_extra_args.append("--quiet")
 
     out_csv = PROJECT_DIR / args.out
     out_csv.parent.mkdir(parents=True, exist_ok=True)
@@ -402,7 +417,7 @@ def main():
     print("주의: 실험 진행 중에는 다른 무거운 프로그램을 동시에 켜두지 마세요 (real-time factor 흔들림 방지).")
 
     try:
-        run_batch(configs, out_csv, log_dir)
+        run_batch(configs, out_csv, log_dir, pulse_extra_args)
     except KeyboardInterrupt:
         print("\n사용자 중단 - 지금까지 결과는 CSV에 저장돼 있습니다.")
     finally:
