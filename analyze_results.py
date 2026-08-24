@@ -300,7 +300,7 @@ def plot_elapsed(rows: list[dict], out_dir: Path):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--csv", default="results/method_comparison.csv")
-    parser.add_argument("--logs", default="results/logs")
+    parser.add_argument("--logs", default="results/logs/method_comparison")
     parser.add_argument("--out", default="results/plots")
     args = parser.parse_args()
 

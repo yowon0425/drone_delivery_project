@@ -102,9 +102,11 @@ class AggressiveAnalyzedAvoidance(Node):
        # 라인트레이싱
        self.line_offset = 0.0
        self.line_detected = False
-       self.LINE_TARGET_Y = -1.1
+       self.LINE_TARGET_Y = args.line_target_y
        self.LINE_KP = 0.05
        self.debug_counter = 0
+       self.Y_MIN = args.y_min
+       self.Y_MAX = args.y_max
 
 
        # 상태
@@ -262,7 +264,7 @@ class AggressiveAnalyzedAvoidance(Node):
 
 
        y_cmd = f_att + f_rep
-       return max(-1.8, min(1.8, y_cmd))
+       return max(self.Y_MIN, min(self.Y_MAX, y_cmd))
 
 
    def control_loop(self):
@@ -307,7 +309,7 @@ class AggressiveAnalyzedAvoidance(Node):
                # ── baseline: 수평 APF, 상태 전환 없이 매 스텝 Y축만 계산 ──
                self.x += self.FORWARD_SPEED
                self.y += self.compute_apf_y_command()
-               self.y = max(-1.8, min(1.8, self.y))
+               self.y = max(self.Y_MIN, min(self.Y_MAX, self.y))
            else:
                # ── 제안(vertical): 원본 그대로 ──
                if self.front_dist < self.LIDAR_AVOID_DIST:
@@ -317,7 +319,7 @@ class AggressiveAnalyzedAvoidance(Node):
                else:
                    self.x += self.FORWARD_SPEED
                    self.y += (self.LINE_TARGET_Y - self.y) * self.LINE_KP
-                   self.y = max(-1.8, min(1.8, self.y))
+                   self.y = max(self.Y_MIN, min(self.Y_MAX, self.y))
 
 
        # ── CLIMB (vertical 전용, apf에서는 안 씀) ─────────────────────
@@ -441,6 +443,12 @@ def parse_args():
                    help="1.5m 필터링 전 raw LiDAR 최소거리(RAW_LIDAR)도 같이 로그 (블라인드스팟 확인용)")
    p.add_argument("--quiet", action="store_true",
                    help="주기적 CAMERA 디버그 로그를 꺼서 로그 파일 용량을 줄임")
+   p.add_argument("--line-target-y", type=float, default=-1.1,
+                   help="라인트레이싱/순항 Y 목표 (기본 -1.1, 복도 폭 4m 기준값)")
+   p.add_argument("--y-min", type=float, default=-1.8,
+                   help="Y 이동 제한 하한 (기본 -1.8, 복도 폭 4m 기준값)")
+   p.add_argument("--y-max", type=float, default=1.8,
+                   help="Y 이동 제한 상한 (기본 1.8, 복도 폭 4m 기준값)")
    args, _ = p.parse_known_args()
    return args
 

@@ -119,10 +119,10 @@ def terminate_process(proc: Optional[subprocess.Popen], log_f=None):
         log_f.close()
 
 
-def start_px4_sitl(log_path: Path):
+def start_px4_sitl(log_path: Path, world: str = "main"):
     env = os.environ.copy()
     env["HEADLESS"] = "1"
-    env["PX4_SITL_WORLD"] = "main"
+    env["PX4_SITL_WORLD"] = world  # "main"이면 이름으로, 절대경로면 그 world 파일을 직접 사용
     log_f = open(log_path, "w")
     proc = subprocess.Popen(
         ["make", "px4_sitl", "gazebo"],
@@ -174,11 +174,12 @@ def run_pulse_experiment(method: str, log_path: Path, pulse_extra_args: list[str
 # ─────────────────────────────────────────────
 
 class TrialController(Node):
-    def __init__(self):
+    def __init__(self, start_pose=START_POSE):
         super().__init__('run_method_comparison_controller')
         self.connected = False
         self.armed = False
         self.mode = ""
+        self.start_pose = start_pose  # 폭에 따라 y가 벽 밖으로 나가지 않도록 trial마다 다르게 줄 수 있음
         self.create_subscription(State, '/mavros/state', self._state_cb, 10)
         self.setpoint_pub = self.create_publisher(PoseStamped, '/mavros/setpoint_position/local', 10)
         self.set_mode_cli = self.create_client(SetMode, '/mavros/set_mode')
@@ -195,7 +196,7 @@ class TrialController(Node):
         msg = PoseStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = "map"
-        msg.pose.position.x, msg.pose.position.y, msg.pose.position.z = START_POSE
+        msg.pose.position.x, msg.pose.position.y, msg.pose.position.z = self.start_pose
         self.setpoint_pub.publish(msg)
 
     def wait_connected(self, timeout: float) -> bool:
@@ -299,7 +300,8 @@ def nearest_obstacle_note(result: str, last_pos) -> str:
 # 5. 단일 trial 실행
 # ─────────────────────────────────────────────
 
-def run_single_trial(cfg: TrialConfig, log_dir: Path, pulse_extra_args: list[str]) -> dict:
+def run_single_trial(cfg: TrialConfig, log_dir: Path, pulse_extra_args: list[str],
+                      world: str = "main", start_pose=START_POSE) -> dict:
     kill_sim_processes()
 
     tag = f"trial{cfg.trial_id:03d}_{cfg.method}"
@@ -307,7 +309,7 @@ def run_single_trial(cfg: TrialConfig, log_dir: Path, pulse_extra_args: list[str
     mavros_log_path = log_dir / f"{tag}_mavros.log"
     pulse_log_path = log_dir / f"{tag}_pulse.log"
 
-    px4_proc, px4_log_f = start_px4_sitl(px4_log_path)
+    px4_proc, px4_log_f = start_px4_sitl(px4_log_path, world=world)
     mavros_proc, mavros_log_f = None, None
     ctrl = None
     pulse_proc, pulse_log_f = None, None
@@ -321,7 +323,7 @@ def run_single_trial(cfg: TrialConfig, log_dir: Path, pulse_extra_args: list[str
         mavros_proc, mavros_log_f = start_mavros(mavros_log_path)
 
         rclpy.init()
-        ctrl = TrialController()
+        ctrl = TrialController(start_pose=start_pose)
         if not ctrl.wait_connected(MAVROS_CONNECT_TIMEOUT):
             raise TrialSetupError("mavros가 FCU에 연결되지 않음 (connected=false)")
 
@@ -404,7 +406,9 @@ def main():
 
     out_csv = PROJECT_DIR / args.out
     out_csv.parent.mkdir(parents=True, exist_ok=True)
-    log_dir = out_csv.parent / "logs"
+    # out 파일 이름별로 로그 서브폴더를 나눔 - 다른 실험 스크립트(run_corridor_width_experiment.py 등)와
+    # trial_id가 겹쳐서 로그 파일을 서로 덮어쓰는 걸 방지
+    log_dir = out_csv.parent / "logs" / out_csv.stem
     log_dir.mkdir(parents=True, exist_ok=True)
 
     if out_csv.exists():

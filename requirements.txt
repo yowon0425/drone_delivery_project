@@ -1,0 +1,22 @@
+# 이 프로젝트 .py 파일들이 실제로 import하는 것 중, pip으로 설치되는 순수 Python
+# 패키지만 정리했습니다. 버전은 현재 개발 환경(pip3 list)에 설치된 버전 기준.
+#
+# 제외한 것들 (일부러 안 넣음):
+#   - rclpy, geometry_msgs, mavros_msgs, sensor_msgs, cv_bridge, mavros
+#     -> pip이 아니라 ROS 2 Humble(apt: ros-humble-*)로 설치되는 패키지라서 제외.
+#        `source /opt/ros/humble/setup.bash` 환경에서만 import 가능.
+#   - cv2 (pulse_experiment.py, lane_detection.py 등에서 사용)
+#     -> 시스템 python3-opencv(apt)를 그대로 쓰는 중. pip opencv-python을 같이 깔면
+#        cv_bridge(같은 apt OpenCV에 링크됨)와 ABI가 어긋나서 numpy import 에러가
+#        재발할 수 있음. `sudo apt install python3-opencv`로 유지할 것.
+#
+# 지금 이 환경에 없어서 import가 실제로 깨져 있는 것들 (필요하면 따로 추가):
+#   - fastapi, pydantic, uvicorn  -> server.py 가 씀, 현재 미설치
+#   - RPi.GPIO                    -> basket.py/buzzer.py/ir.py 가 씀, 실제 Raspberry Pi
+#                                     하드웨어에서만 설치 가능 (시뮬레이션 PC에는 불필요)
+#   - lane_detector 모듈 자체가 저장소에 없음(lane_detection.py가 import하는 로컬 모듈,
+#     pip 문제 아님 - 파일이 누락된 것으로 보임)
+
+numpy==1.26.4
+matplotlib==3.5.1
+pymavlink==2.4.49
