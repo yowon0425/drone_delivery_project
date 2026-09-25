@@ -38,6 +38,9 @@ LIDAR_COLOR_CAP = 4.0  # 이 이상 거리는 전부 "안전"으로 취급해 �
 TRAJ_RE = re.compile(
     r"Drone:\s*\(\s*(-?\d+\.\d+),\s*(-?\d+\.\d+),\s*(-?\d+\.\d+)\)\s*\|\s*LiDAR:\s*([\d.]+|inf)m\s*\|\s*(\w+)"
 )
+# Gazebo 물리엔진 상의 드론 실제 pose (pulse_experiment.py가 status 줄 뒤에 붙임)
+GZ_RE = re.compile(r"GZ:\s*\(\s*(-?\d+\.\d+),\s*(-?\d+\.\d+),\s*(-?\d+\.\d+)\)")
+COLLISION_SRC_RE = re.compile(r"충돌 발생 \(source=([^)]+)\)")
 
 
 def load_csv(csv_path: Path) -> list[dict]:
@@ -58,6 +61,43 @@ def load_trajectory(pulse_log_path: Path):
                 state = m.group(5)
                 traj.append((x, y, z, lidar, state))
     return traj
+
+
+def load_gz_trajectory(pulse_log_path: Path):
+    """Gazebo 물리엔진 상의 실제 드론 궤적 [(x, y, z), ...]. GZ 로그가 없으면 빈 리스트."""
+    if not pulse_log_path.exists():
+        return []
+    traj = []
+    with open(pulse_log_path, errors="replace") as f:
+        for line in f:
+            m = GZ_RE.search(line)
+            if m:
+                traj.append((float(m.group(1)), float(m.group(2)), float(m.group(3))))
+    return traj
+
+
+def real_collision_report(pulse_log_path: Path):
+    """GZ(실제 pose) 궤적에 pulse_experiment.check_collision_gazebo()와 동일한 기하를
+    적용해서 '진짜' 충돌 여부와 최소 여유거리를 계산한다.
+    반환: dict(has_gz, real_collision, min_clearance, at) 또는 has_gz=False."""
+    gz = load_gz_trajectory(pulse_log_path)
+    if not gz:
+        return {"has_gz": False}
+    min_clear = float("inf")
+    at = None
+    hit = False
+    for x, y, z in gz:
+        if z > OBSTACLE_HEIGHT + 0.2:   # 장애물 위로 넘어감 -> 이 샘플은 충돌 대상 아님
+            continue
+        for ox, oy, orad in OBSTACLES:
+            clearance = math.hypot(x - ox, y - oy) - (orad + DRONE_RADIUS)
+            if clearance < min_clear:
+                min_clear = clearance
+                at = (x, y, z, ox)
+            if clearance < 0:
+                hit = True
+    return {"has_gz": True, "real_collision": hit,
+            "min_clearance": min_clear, "at": at}
 
 
 # ─────────────────────────────────────────────
@@ -151,6 +191,66 @@ def report_close_calls(trajectories_by_method: dict, top_n: int = 5):
                   f"(진짜 근접인데 놓쳤을 가능성, front_dist의 'r>1.5' 필터 때문일 수 있음)")
         else:
             print("  블라인드스팟 후보 없음 (lidar=inf 샘플들은 open-loop상으로도 충분히 멀리 있었음)")
+
+
+# ─────────────────────────────────────────────
+# 실제(Gazebo 물리엔진) 충돌 / 여유거리 진단
+# pulse_experiment.py의 check_collision_gazebo()와 동일 공식을 GZ 로그에 적용.
+# open-loop 좌표가 아니라 /model_states 상의 진짜 pose 기준.
+# ─────────────────────────────────────────────
+
+def report_real_collisions(rows: list[dict], logs_dir: Path):
+    print()
+    print("=" * 70)
+    print("실제 충돌 진단 - Gazebo /model_states 상의 드론 실제 pose 기준")
+    print("(pulse_experiment.py --collision-source auto/gazebo 로 돌린 로그에만 GZ가 있음)")
+    print("=" * 70)
+
+    by_method = defaultdict(list)
+    for r in rows:
+        by_method[r["method"]].append(r)
+
+    for method, trials in by_method.items():
+        n_gz = n_real_hit = 0
+        n_marker_gz = 0
+        worst = []  # (min_clearance, trial_id, at)
+        gzerr_all = []
+        for t in trials:
+            p = logs_dir / f"trial{int(t['trial_id']):03d}_{t['method']}_pulse.log"
+            rc = real_collision_report(p)
+            if not rc["has_gz"]:
+                continue
+            n_gz += 1
+            if rc["real_collision"]:
+                n_real_hit += 1
+            worst.append((rc["min_clearance"], t["trial_id"], rc["at"]))
+            # open-loop vs 실제 오차(GZERR) 분포
+            ol = load_trajectory(p)
+            gz = load_gz_trajectory(p)
+            for (ox_, oy_, oz_, _, _), (gx, gy, gz_) in zip(ol, gz):
+                gzerr_all.append(math.hypot(ox_ - gx, oy_ - gy, oz_ - gz_))
+            if t.get("result") == "collision":
+                n_marker_gz += 1
+
+        if n_gz == 0:
+            print(f"\n[{method}] GZ 로그가 있는 trial 없음 - 이전 방식(open-loop)으로 돈 데이터.")
+            continue
+
+        print(f"\n[{method}] GZ 로그 있는 trial {n_gz}/{len(trials)}")
+        print(f"  실제 충돌(여유거리<0): {n_real_hit}/{n_gz}  ({100*n_real_hit/n_gz:.1f}%)")
+        if gzerr_all:
+            gzerr_all.sort()
+            print(f"  open-loop vs 실제 오차(GZERR): "
+                  f"median={gzerr_all[len(gzerr_all)//2]:.2f}m  max={gzerr_all[-1]:.2f}m "
+                  f"(이 값이 크면 open-loop 기반 충돌판정은 신뢰 불가)")
+        worst.sort(key=lambda w: w[0])
+        print(f"  실제 여유거리 최소 trial:")
+        for mc, tid, at in worst[:5]:
+            if at is None:
+                continue
+            x, y, z, ox = at
+            print(f"    clearance={mc:5.2f}m  trial={tid:>3}  "
+                  f"실제위치=(x={x:6.2f}, y={y:6.2f}, z={z:5.2f})  obs_x={ox}")
 
 
 # ─────────────────────────────────────────────
@@ -317,6 +417,7 @@ def main():
         trajectories_by_method[r["method"]].append(load_trajectory(pulse_log))
 
     report_close_calls(trajectories_by_method)
+    report_real_collisions(rows, logs_dir)
 
     plot_trajectories(trajectories_by_method, out_dir)
     plot_3d_trajectory(trajectories_by_method, out_dir)
