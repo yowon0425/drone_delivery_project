@@ -1,1 +1,48 @@
+# 외부 다운로드 데이터 (DROW, ETH/UCY — 재현 가능, 용량 큼, 서드파티 라이선스)
 external_data/
+
+# 실험 산출물 (재생성 가능 — EXPERIMENT_GUIDE.md 명령으로 다시 만들 수 있음)
+results/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+
+# 개인 작업물 (논문 초안 등 — SW 저장소에 포함 안 함)
+*절.md
+*장.md
+MERGE_NOTES.md
+SIM_TO_REAL_GAP_CALIBRATION.md
+
+# 범위 밖: 실하드웨어 전용 스크립트 / 모바일 앱 (시뮬레이션+분석 SW만 등록)
+delivery_app/
+server.py
+basket.py
+buzzer.py
+ir.py
+guided_takeoff.py
+moving_real.py
+move_t.py
+lane_detection.py
+obstacle_develop.py
+move_plus_basket.py
+
+# 범위 밖: 대체된 구버전 스크립트 (run_dynamic_obstacle_experiment.py로 통합됨)
+run_batch.py
+run_safety_margin_experiment.py
+run_nclear_experiment.py
+mini_sim.py
+corridor_line.sdf.template
+just_line.world
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 에디터
+.vscode/
+.idea/
